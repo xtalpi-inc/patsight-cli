@@ -10,3 +10,9 @@ profiles:
       # Optional explicit overrides (skip derivation):
       # base_url: "https://patent.xinsight-ai.com/patent/api"
       folder_id: 0
+      # api_key: "xak_..."
+      #   A non-empty value here WINS over PATSIGHT_API_KEY — a stale key left in a
+      #   committed file silently overrides the one the operator set. Empty or null
+      #   does not override (so leaving the line blank still uses the env var).
+      #   So prefer the env var: a key in a file gets committed, baked into images
+      #   and pasted into tickets, and revoking it means finding every copy.
