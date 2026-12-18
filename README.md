@@ -46,9 +46,32 @@ uv sync                 # editable install
 uv sync --extra dev     # includes pytest
 ```
 
+### Windows executable (no Python required)
+
+Every release attaches a standalone `patsight-cli.exe` that bundles its own Python runtime, so Windows users do not need Python, pip or git:
+
+1. Download `patsight-cli-<version>-windows-x64.zip` from the [releases page](https://github.com/xtalpi-inc/patsight-cli/releases/latest) and unzip it.
+2. Run `patsight-cli.exe` from that folder, or put the folder on your `PATH`:
+   ```powershell
+   $dir = 'C:\Tools\patsight-cli'  # change to the folder you unzipped into
+   $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+   $newPath = if ($userPath) { "$userPath;$dir" } else { $dir }
+   [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
+   ```
+   Open a new terminal after changing PATH.
+3. Verify:
+
+```powershell
+patsight-cli.exe --version
+patsight-cli.exe clients
+```
+
+`SHA256SUMS.txt` in the same release carries the checksum of the zip. Skills are bundled under `skills/` in the zip; follow `skills/INSTALL.md` (or `INSTALL.en.md`) and use `preflight.ps1` in Windows PowerShell. The exe reads `.env` from the current directory and its parent directories just like the pip-installed CLI, and keeps its local database and exports under `%LOCALAPPDATA%\patsight-cli\` (`~/.local/share/patsight-cli/` elsewhere).
+
 ### Verify the installation
 
 ```bash
+patsight-cli --version
 patsight-cli --help
 python -c "import patsight_cli; print(patsight_cli.__version__)"
 ```
@@ -69,12 +92,13 @@ Configure credentials and optional paths **before** using the PatSight client (C
 | `PATSIGHT_OPS_ACCOUNT` or `PATSIGHT_ACCOUNT` | **Conditional** | Required for login **unless** you use a valid `PATSIGHT_TOKEN` or pass `--account` / constructor `account=`. |
 | `PATSIGHT_OPS_PASSWORD` or `PATSIGHT_PASSWORD` | **Conditional** | Required for login **unless** you use a valid `PATSIGHT_TOKEN` or pass `--password` / constructor `password=`. |
 | `PATSIGHT_TOKEN` | Optional | If set and still valid, OPS password login can be skipped. |
+| `PATSIGHT_API_KEY` | Optional | PatSight API key (`xak_...`). Replaces account/password entirely: no OPS login, no token refresh, nothing written to disk. When set, the other credentials are ignored. |
 | **API hosts (PatSight client)** | | |
 | `PATSIGHT_URL` | Optional | PatSight site origin; patent API base is `{PATSIGHT_URL}/patent/api`. Default: `https://patent.xinsight-ai.com` |
 | `OPS_URL` | Optional | OPS origin; token and verify URLs are derived under `/api/...`. Default: `https://xops.xtalpi.com` |
 | **Local storage (patsight-cli)** | | |
-| `PATSIGHT_CLI_CLIENT_DB` | Optional | SQLite database for cached tokens and job metadata. Default: `~/.local/share/patsight-cli/tasks.db`. Legacy aliases: `XCLI_CLIENT_DB`, `PATSIGHT_CLIENT_DB`. |
-| `PATSIGHT_CLI_WORKDIR` | Optional | Directory for downloaded exports (e.g. CSV). Default: `~/.local/share/patsight-cli/output`. Legacy aliases: `XCLI_WORKDIR`, `PATSIGHT_WORKDIR`. |
+| `PATSIGHT_CLI_CLIENT_DB` | Optional | SQLite database for cached tokens and job metadata. Default: `%LOCALAPPDATA%\patsight-cli\tasks.db` on Windows, `~/.local/share/patsight-cli/tasks.db` elsewhere. Legacy aliases: `XCLI_CLIENT_DB`, `PATSIGHT_CLIENT_DB`. |
+| `PATSIGHT_CLI_WORKDIR` | Optional | Directory for downloaded exports (e.g. CSV). Default: `%LOCALAPPDATA%\patsight-cli\output` on Windows, `~/.local/share/patsight-cli/output` elsewhere. Legacy aliases: `XCLI_WORKDIR`, `PATSIGHT_WORKDIR`. |
 
 **Not** required for `patsight-cli clients` (lists registered client types only).
 
@@ -115,8 +139,15 @@ Optional YAML profiles are documented in `docs/examples/profile.yaml` (`--config
 | `result` | Fetch finished result, export file, and include statistics summary. |
 | `export` | Export finished job file only (no statistics). |
 | `report` | Generate HTML summary from live API or `--from-json`. |
+| `image extract` | Recognize chemical structures in one image with the existing MolVision endpoint. |
+| `structure search` | Search accessible jobs by substructure and export matching positions to CSV. |
+| `activity list` | Expand all biological or ADMET activities and filter them locally. |
+| `patent list` | Search accessible patents by title/abstract keyword or task filters. |
+| `patent detail` / `patent editors` | Get one patent and its editor history. |
+| `patent export` | Export filtered patents as a local zip. |
+| `shared-folder` | Manage shared folders, members and archived patents. |
 
-PatSight-related flags include `--account`, `--password`, `--token`, `--folder-id`, `--patsight-url`, `--ops-url`, and URL overrides; see `patsight-cli <command> --help`.
+PatSight-related flags include `--api-key`, `--account`, `--password`, `--token`, `--folder-id`, `--patsight-url`, `--ops-url`, and URL overrides; see `patsight-cli <command> --help`.
 
 ### Which backend does a command use?
 
@@ -129,13 +160,24 @@ This design is intentional: one default client keeps short commands simple, whil
 ### Authentication and token persistence
 
 - **There is no interactive “logged-in shell”.** Each `patsight-cli` run is a **new process**. Nothing is stored in your terminal session after the command exits.
+- **Windows PowerShell**: set env vars with `$env:NAME = "value"` for the current session; use `[Environment]::SetEnvironmentVariable("NAME", "value", "User")` for persistence, or put them in `.env`. The exe and pip-installed CLI read `.env`; the self-check scripts read environment variables only (not `.env`), so set the key in the shell too when running a self-check.
 - **OPS tokens can expire** (policy is enforced by the server). The PatSight client **verifies** the token on each run; if it is invalid, it **refreshes** using account and password when those are available (environment, `.env`, or flags).
 - **`patsight-cli login` is optional for daily use.** Commands such as `submit`, `status`, and `result` call **`login()` internally** anyway. Use `login` when you want to **check credentials** or **warm the token cache** without doing other work.
 - **Where the token is remembered between runs:**
   - **`PATSIGHT_TOKEN`** in the environment or `.env` (CLI loads `.env` automatically).
-  - **SQLite** at `PATSIGHT_CLI_CLIENT_DB` (default `~/.local/share/patsight-cli/tasks.db`), keyed by client instance name (`--name`, default `default`).
+  - **SQLite** at `PATSIGHT_CLI_CLIENT_DB` (default `%LOCALAPPDATA%\patsight-cli\tasks.db` on Windows, `~/.local/share/patsight-cli/tasks.db` elsewhere), keyed by client instance name (`--name`, default `default`).
 
 So you **do not** need to run `login` before every other command: configure account/password once (or rely on a token in `.env`), then run `submit` / `status` / `result` as needed. If the token expires and password is still configured, the next command refreshes it automatically.
+
+**API key instead of account/password.** Create a key in the PatSight user center, then export it. Every command works the same way, but nothing is ever logged in, refreshed, or stored — the key is only sent on each request:
+
+```bash
+export PATSIGHT_API_KEY="xak_..."        # Linux/macOS
+# PowerShell: $env:PATSIGHT_API_KEY = "xak_..."
+patsight-cli status --job-id <id>
+```
+
+If PatSight rejects the key (revoked or expired), the CLI stops immediately and says so instead of retrying; there is nothing to refresh.
 
 ### CLI examples
 
@@ -174,7 +216,22 @@ patsight-cli export --job-id "<job_id>" --job-type iupac --format sdf
 
 patsight-cli report --job-id "<job_id>" -o report.html
 patsight-cli report --from-json saved_result.json -o report.html
+
+# Keyword search: title/abstract content search only, not target search
+patsight-cli patent list --name "GLP-1" --name-field title,abstract --fetch-all
+
+# Recognize a standalone structure image (synchronous, no job or polling)
+patsight-cli image extract --image-path ./structure.png
+
+# Substructure search: one CSV row per matching position, with source provenance
+patsight-cli structure search --smiles "c1ccccc1" -o structure_hits.csv
+
+# Fetch all biological activities and filter locally
+patsight-cli activity list --task-id 123 --parameter IC50 --unit nM \
+  --value-op lt --value 100 -o activities.csv
 ```
+
+These commands reuse existing PatSight endpoints. This release supports title/abstract keyword search, substructure search only, and CLI-local activity filtering; it does not add exact/similar structure search, full target search, or new backend endpoints.
 
 ---
 

@@ -11,6 +11,20 @@ from pathlib import Path
 from typing import Optional
 
 
+def _state_dir_for(platform: str, localappdata: str, home: Path) -> Path:
+    """按平台规则算状态目录；拆出来是为了在任意平台上都能验证两条路径规则。"""
+    if platform == "nt":
+        base = localappdata.strip()
+        if base:
+            return Path(base) / "patsight-cli"
+    return home / ".local" / "share" / "patsight-cli"
+
+
+def default_state_dir() -> Path:
+    """本地状态目录。Windows 用 %LOCALAPPDATA%，其余平台沿用 ~/.local/share。"""
+    return _state_dir_for(os.name, os.environ.get("LOCALAPPDATA") or "", Path.home())
+
+
 def _default_db_path() -> str:
     raw = (
         os.environ.get("PATSIGHT_CLI_CLIENT_DB")
@@ -20,7 +34,7 @@ def _default_db_path() -> str:
     ).strip()
     if raw:
         return os.path.expanduser(raw)
-    return str(Path.home() / ".local" / "share" / "patsight-cli" / "tasks.db")
+    return str(default_state_dir() / "tasks.db")
 
 
 def utcnow() -> str:
