@@ -26,20 +26,27 @@ constraint="$(sed -n 's/.*patsight-cli:[[:space:]]*"\([^"]*\)".*/\1/p' "$skill_m
 lower="$(printf '%s' "$constraint" | sed -n 's/.*>=[[:space:]]*\([0-9][0-9.]*\).*/\1/p')"
 upper="$(printf '%s' "$constraint" | sed -n 's/.*<[[:space:]]*\([0-9][0-9.]*\).*/\1/p')"
 
-# Ask the CLI's own interpreter first (the shebang of the console script), then fall back to the
-# python on PATH. Failing to get a version is only a warning: not being able to read it is our
-# problem and must not block the user.
+# Ask the CLI itself first (--version): once frozen into a single executable there is neither a
+# shebang nor an interpreter to ask. Then fall back to the console script's shebang interpreter,
+# and finally to the python on PATH. Failing to get a version is only a warning: not being able
+# to read it is our problem and must not block the user.
 version="unknown"
 cli_path="$(command -v patsight-cli)"
-interp="$(sed -n '1s/^#!//p' "$cli_path" 2>/dev/null)"
-for candidate in "$interp" python3 python; do
-  [ -n "$candidate" ] || continue
-  found="$("$candidate" -c 'import patsight_cli; print(patsight_cli.__version__)' 2>/dev/null)"
-  if [ -n "$found" ]; then
-    version="$found"
-    break
-  fi
-done
+raw_version="$("$cli_path" --version 2>/dev/null | tr -d '\r' || true)"
+if [ -n "$raw_version" ]; then
+  version="${raw_version##* }"
+fi
+if [ "$version" = "unknown" ]; then
+  interp="$(sed -n '1s/^#!//p' "$cli_path" 2>/dev/null)"
+  for candidate in "$interp" python3 python; do
+    [ -n "$candidate" ] || continue
+    found="$("$candidate" -c 'import patsight_cli; print(patsight_cli.__version__)' 2>/dev/null)"
+    if [ -n "$found" ]; then
+      version="$found"
+      break
+    fi
+  done
+fi
 
 # Compare with sort -V, padding to three segments so 0.2 and 0.2.0 are not judged different
 pad() { printf '%s' "$1" | awk -F. '{printf "%s.%s.%s", $1, ($2==""?0:$2), ($3==""?0:$3)}'; }

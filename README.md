@@ -46,9 +46,25 @@ uv sync                 # editable install
 uv sync --extra dev     # includes pytest
 ```
 
+### Windows executable (no Python required)
+
+Every release attaches a standalone `patsight-cli.exe` that bundles its own Python runtime, so Windows users do not need Python, pip or git:
+
+1. Download `patsight-cli-<version>-windows-x64.zip` from the [releases page](https://github.com/xtalpi-inc/patsight-cli/releases/latest) and unzip it.
+2. Run `patsight-cli.exe` from that folder, or put the folder on your `PATH`.
+3. Verify:
+
+```powershell
+patsight-cli.exe --version
+patsight-cli.exe clients
+```
+
+`SHA256SUMS.txt` in the same release carries the checksum of the zip. The exe reads `.env` from the current directory just like the pip-installed CLI, and keeps its local database under `%LOCALAPPDATA%\patsight-cli\tasks.db` (`~/.local/share/patsight-cli/tasks.db` elsewhere).
+
 ### Verify the installation
 
 ```bash
+patsight-cli --version
 patsight-cli --help
 python -c "import patsight_cli; print(patsight_cli.__version__)"
 ```

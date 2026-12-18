@@ -4,7 +4,42 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from patsight_cli import store as store_module
 from patsight_cli.store import JobStatusEnum, JobStore
+
+
+def _clear_db_env(monkeypatch) -> None:
+    """参数：monkeypatch；返回：None；描述：清掉三种 DB 路径环境变量，逼到默认路径分支。"""
+    for name in ("PATSIGHT_CLI_CLIENT_DB", "XCLI_CLIENT_DB", "PATSIGHT_CLIENT_DB"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_default_db_path_uses_localappdata_on_windows(monkeypatch, tmp_path: Path) -> None:
+    """参数：monkeypatch、tmp_path；返回：None；描述：Windows 上落 %LOCALAPPDATA%，不写 ~/.local/share。"""
+    _clear_db_env(monkeypatch)
+    monkeypatch.setattr(store_module.os, "name", "nt")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+
+    assert store_module._default_db_path() == str(tmp_path / "patsight-cli" / "tasks.db")
+
+
+def test_default_db_path_falls_back_to_xdg_when_localappdata_missing(monkeypatch) -> None:
+    """参数：monkeypatch；返回：None；描述：LOCALAPPDATA 缺失时回退 ~/.local/share，不报错。"""
+    _clear_db_env(monkeypatch)
+    monkeypatch.setattr(store_module.os, "name", "nt")
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+
+    expected = str(store_module.Path.home() / ".local" / "share" / "patsight-cli" / "tasks.db")
+
+    assert store_module._default_db_path() == expected
+
+
+def test_default_db_path_env_override_wins(monkeypatch, tmp_path: Path) -> None:
+    """参数：monkeypatch、tmp_path；返回：None；描述：显式设了环境变量时优先用它。"""
+    _clear_db_env(monkeypatch)
+    monkeypatch.setenv("PATSIGHT_CLI_CLIENT_DB", str(tmp_path / "custom.db"))
+
+    assert store_module._default_db_path() == str(tmp_path / "custom.db")
 
 
 def test_job_store_saves_token_and_job_metadata(tmp_path: Path) -> None:

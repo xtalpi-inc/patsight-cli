@@ -13,6 +13,7 @@ from typing import Any
 from dotenv import find_dotenv, load_dotenv
 
 import patsight_cli.clients  # noqa: F401 — register built-in clients
+from patsight_cli import __version__
 from patsight_cli.base import RemoteJobClient
 from patsight_cli.clients.patsight import (
     CLI_JOB_TYPE_CHOICES,
@@ -891,6 +892,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", help="YAML config with profiles (optional)")
     parser.add_argument("--profile", help="Profile name inside config")
     parser.add_argument("--verbose", action="store_true", help="debug logging")
+    # 冻结成单个可执行文件后没有解释器可问版本（preflight.sh 靠这条判断版本），
+    # 所以版本号必须能从 CLI 自己拿到。
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"patsight-cli {__version__}",
+        help="print the version and exit",
+    )
 
     sub = parser.add_subparsers(dest="command_name", required=True)
 

@@ -78,6 +78,25 @@ def test_cli_clients_lists_patsight_backend() -> None:
     assert json.loads(completed.stdout) == {"clients": ["patsight"]}
 
 
+def test_cli_version_flag_prints_package_version() -> None:
+    """
+    参数：无
+    返回值：None
+    描述：验证 --version 和 -V 能直接报出版本退出，不依赖解释器（冻结成 exe 后只能靠这条路）。
+    """
+    import patsight_cli
+
+    for flag in ("--version", "-V"):
+        completed = subprocess.run(
+            [sys.executable, "-m", "patsight_cli.cli.main", flag],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+        assert completed.stdout.strip() == f"patsight-cli {patsight_cli.__version__}"
+
+
 def test_cli_report_from_json_generates_html(tmp_path: Path) -> None:
     """
     参数：(tmp_path: Path)

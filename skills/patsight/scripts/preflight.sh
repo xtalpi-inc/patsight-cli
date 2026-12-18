@@ -24,19 +24,26 @@ constraint="$(sed -n 's/.*patsight-cli:[[:space:]]*"\([^"]*\)".*/\1/p' "$skill_m
 lower="$(printf '%s' "$constraint" | sed -n 's/.*>=[[:space:]]*\([0-9][0-9.]*\).*/\1/p')"
 upper="$(printf '%s' "$constraint" | sed -n 's/.*<[[:space:]]*\([0-9][0-9.]*\).*/\1/p')"
 
-# 先问 CLI 自己的解释器（盖子脚本的 shebang），问不出来再退回 PATH 上的 python。
+# 先问 CLI 自己（--version）：冻结成单个可执行文件后既没有 shebang 也没有解释器可问。
+# 问不到再退回盖子脚本的 shebang 解释器，最后退回 PATH 上的 python。
 # 都问不到只是 warn：读不到版本是我们自己的问题，不该拦着用户用。
 version="unknown"
 cli_path="$(command -v patsight-cli)"
-interp="$(sed -n '1s/^#!//p' "$cli_path" 2>/dev/null)"
-for candidate in "$interp" python3 python; do
-  [ -n "$candidate" ] || continue
-  found="$("$candidate" -c 'import patsight_cli; print(patsight_cli.__version__)' 2>/dev/null)"
-  if [ -n "$found" ]; then
-    version="$found"
-    break
-  fi
-done
+raw_version="$("$cli_path" --version 2>/dev/null | tr -d '\r' || true)"
+if [ -n "$raw_version" ]; then
+  version="${raw_version##* }"
+fi
+if [ "$version" = "unknown" ]; then
+  interp="$(sed -n '1s/^#!//p' "$cli_path" 2>/dev/null)"
+  for candidate in "$interp" python3 python; do
+    [ -n "$candidate" ] || continue
+    found="$("$candidate" -c 'import patsight_cli; print(patsight_cli.__version__)' 2>/dev/null)"
+    if [ -n "$found" ]; then
+      version="$found"
+      break
+    fi
+  done
+fi
 
 # sort -V 比较，先补齐到三段，避免 0.2 和 0.2.0 被判成不同
 pad() { printf '%s' "$1" | awk -F. '{printf "%s.%s.%s", $1, ($2==""?0:$2), ($3==""?0:$3)}'; }

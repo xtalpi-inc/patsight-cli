@@ -323,6 +323,17 @@ def test_no_doc_hands_out_a_relative_script_path(pack: Pack) -> None:
 
 
 @pytest.mark.parametrize("pack", PACKS, ids=PACK_IDS)
+def test_preflight_reads_the_version_from_the_cli_itself(pack: Pack) -> None:
+    """参数：pack；返回：None；描述：冻结成 exe 后没有解释器可问，必须先问 CLI 自己的 --version。
+
+    只有 console script 那条路可走时，Windows 上装 exe 的用户会被判成"取不到版本"。
+    """
+    script = (pack.skill_dir / "scripts" / "preflight.sh").read_text(encoding="utf-8")
+
+    assert "--version" in script
+
+
+@pytest.mark.parametrize("pack", PACKS, ids=PACK_IDS)
 def test_documented_failure_headings_appear_in_preflight_output(pack: Pack) -> None:
     """参数：pack；返回：None；描述：troubleshooting 的标题必须是自检真正会打出来的前缀。
 
