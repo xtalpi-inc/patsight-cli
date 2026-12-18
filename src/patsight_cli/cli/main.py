@@ -6,14 +6,28 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
 from dotenv import find_dotenv, load_dotenv
 
 import patsight_cli.clients  # noqa: F401 — register built-in clients
+from patsight_cli import __version__
 from patsight_cli.base import RemoteJobClient
-from patsight_cli.clients.patsight import CLI_JOB_TYPE_CHOICES, PatSightClient
+from patsight_cli.clients.patsight import (
+    CLI_JOB_TYPE_CHOICES,
+    SUCCESS_JOB_STATUS,
+    PatSightAuthError,
+    PatSightClient,
+    PatSightError,
+)
+from patsight_cli.activity_rows import (
+    activity_rows_from_response,
+    filter_activity_rows,
+    validate_activity_value_filter,
+    write_activity_rows_csv,
+)
 from patsight_cli.config import load_yaml_config, merge_client_kwargs, resolve_profile
 from patsight_cli.exceptions import ClientError, ExportError
 from patsight_cli.export.batch_zip import export_patents_to_zip
@@ -30,8 +44,12 @@ from patsight_cli.logging_utils import configure_stdout_utf8, setup_logging
 from patsight_cli.registry import ClientRegistry
 from patsight_cli.reporting.html import generate_patsight_report
 from patsight_cli.store import JobStore
+from patsight_cli.structure_rows import structure_rows_from_response, write_structure_rows_csv
 
-_env = find_dotenv()
+# 从用户当前工作目录往上找 .env。默认的 find_dotenv() 在非冻结进程里会从调用方
+# 文件的目录开始找：console script 位于 site-packages/bin，和用户的工作目录无关，
+# 用户放在项目里的 .env 会读不到；exe 冻结后的行为和这里一致。
+_env = find_dotenv(usecwd=True)
 if _env and os.path.isfile(_env):
     load_dotenv(_env)
 
@@ -107,6 +125,7 @@ def build_common_client_kwargs(args: argparse.Namespace) -> dict[str, Any]:
         "ops_token_url": getattr(args, "ops_token_url", None),
         "verify_url": getattr(args, "verify_url", None),
         "password": getattr(args, "password", None),
+        "api_key": getattr(args, "api_key", None),
     }
 
 
@@ -271,8 +290,8 @@ def cmd_export(args: argparse.Namespace) -> None:
             f"{exc} Pass --job-type explicitly for export validation."
         ) from exc
     task_status = str(status.get("status") or "").strip().lower()
-    if task_status not in {"done", "completed", "success", "finished"}:
-        raise ExportError(f"Job is not finished: job_id={args.job_id}, status={status.get('status')}")
+    if task_status not in SUCCESS_JOB_STATUS:
+        raise ExportError(f"Job not finished: job_id={args.job_id}, status={status.get('status')}")
 
     task_info = status.get("task_info") or status
     from patsight_cli.clients.patsight import task_action_from_status, task_id_from_status
@@ -667,6 +686,184 @@ def cmd_patent_export_zip(args: argparse.Namespace) -> None:
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
+def _backend_error(response: Any) -> str | None:
+    """关键参数：(response: Any)
+    返回值：str | None
+    描述：把后端 HTTP 200 里的业务失败信封转成可读错误。
+    """
+    if not isinstance(response, dict):
+        return None
+    code = response.get("code")
+    if code is None or str(code) in {"1", "200"}:
+        return None
+    message = response.get("message") or response.get("error") or f"backend returned code {code}"
+    return str(message)
+
+
+def cmd_image_extract(args: argparse.Namespace) -> None:
+    """关键参数：(args: argparse.Namespace)
+    返回值：None
+    描述：同步上传化学结构图并输出识别结构。
+    """
+    client = create_patsight_client_for_command(args, "image extract")
+    response = client.extract_molecules_from_image(
+        args.image_path,
+        label=getattr(args, "label", "molvision") or "molvision",
+    )
+    error = _backend_error(response)
+    if error:
+        raise ClientError(f"image extract failed: {error}")
+    print(json.dumps(to_output_payload(response), ensure_ascii=False, indent=2))
+
+
+def _collect_tasks_for_structure_search(
+    client: PatSightClient,
+    *,
+    smiles: str,
+    folder_id: int | None,
+    view: int | None,
+) -> list[dict[str, Any]]:
+    """按子结构查询任务列表，并拉完所有分页。"""
+    max_pages = getattr(getattr(client, "config", None), "list_tasks_max_pages", 500)
+    rows: list[dict[str, Any]] = []
+    for page in range(1, max_pages + 1):
+        response = client.list_accessible_patents(
+            page=page,
+            per_page=100,
+            searched_smiles=smiles,
+            folder_id=folder_id,
+            view=view,
+        )
+        error = _backend_error(response)
+        if error:
+            raise ClientError(f"structure search task listing failed: {error}")
+        page_rows = patent_rows_from_response(response)
+        rows.extend(page_rows)
+        data = response.get("data") if isinstance(response, dict) else None
+        total = data.get("count") if isinstance(data, dict) else None
+        if not page_rows:
+            break
+        if isinstance(total, int) and len(rows) >= total:
+            break
+    return rows
+
+
+def cmd_structure_search(args: argparse.Namespace) -> None:
+    """关键参数：(args: argparse.Namespace)
+    返回值：None
+    描述：用子结构查任务并取每个任务的匹配结构，导出带来源位置的 CSV。
+    """
+    smiles = str(getattr(args, "smiles", "") or "").strip()
+    if not smiles:
+        raise ClientError("structure search requires --smiles.")
+    client = create_patsight_client_for_command(args, "structure search")
+    task_rows = _collect_tasks_for_structure_search(
+        client,
+        smiles=smiles,
+        folder_id=getattr(args, "folder_id", None),
+        view=getattr(args, "view", None),
+    )
+
+    matches: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+    for task_row in task_rows:
+        task_id = row_task_id(task_row)
+        if task_id is None:
+            errors.append({"task_id": "", "error": "patent row has no numeric task id"})
+            continue
+        try:
+            response = client.get_task_structures(task_id, sub_structure=smiles)
+        except PatSightAuthError:
+            raise
+        except PatSightError as exc:
+            errors.append({"task_id": str(task_id), "error": str(exc)})
+            continue
+        error = _backend_error(response)
+        if error:
+            errors.append({"task_id": str(task_id), "error": error})
+            continue
+        matches.extend(structure_rows_from_response(task_row, response))
+
+    output_path = getattr(args, "output", None) or str(
+        Path(client.workdir) / f"patsight_structure_search_{time.strftime('%Y%m%d-%H%M%S')}.csv"
+    )
+    written_path = write_structure_rows_csv(output_path, matches)
+    payload = {
+        "ok": True,
+        "smiles": smiles,
+        "task_count": len(task_rows),
+        "match_count": len(matches),
+        "output_path": written_path,
+        "errors": errors,
+    }
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def cmd_activity_list(args: argparse.Namespace) -> None:
+    """关键参数：(args: argparse.Namespace)
+    返回值：None
+    描述：拉取任务的全部活性记录并在本地按实验条件筛选。
+    """
+    try:
+        validate_activity_value_filter(args.value, args.value_op)
+    except ValueError as exc:
+        raise ClientError(str(exc)) from exc
+
+    client = create_patsight_client_for_command(args, "activity list")
+    bioactivity_data_type = 0 if args.data_type == "bio" else 1
+    compounds_response = client.get_task_compounds(
+        args.task_id,
+        bioactivity_data_type=bioactivity_data_type,
+    )
+    error = _backend_error(compounds_response)
+    if error:
+        raise ClientError(f"activity list failed: {error}")
+
+    task_detail: dict[str, Any] | None = None
+    source_error: str | None = None
+    try:
+        detail_response = client.get_patent_detail(args.task_id)
+        detail_error = _backend_error(detail_response)
+        if detail_error:
+            source_error = detail_error
+        else:
+            task_detail = detail_response
+    except PatSightAuthError:
+        raise
+    except PatSightError as exc:
+        source_error = str(exc)
+
+    rows = activity_rows_from_response(
+        args.task_id,
+        compounds_response,
+        task_detail=task_detail,
+    )
+    try:
+        rows = filter_activity_rows(
+            rows,
+            model=args.model,
+            parameter=args.parameter,
+            unit=args.unit,
+            value=args.value,
+            value_op=args.value_op,
+        )
+    except ValueError as exc:
+        raise ClientError(str(exc)) from exc
+
+    payload: dict[str, Any] = {
+        "ok": True,
+        "task_id": str(args.task_id),
+        "data_type": args.data_type,
+        "count": len(rows),
+        "rows": rows,
+    }
+    if source_error:
+        payload["source_error"] = source_error
+    if args.output:
+        payload["output_path"] = write_activity_rows_csv(args.output, rows)
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
 def _add_export_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--export-type",
@@ -696,6 +893,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", help="YAML config with profiles (optional)")
     parser.add_argument("--profile", help="Profile name inside config")
     parser.add_argument("--verbose", action="store_true", help="debug logging")
+    # 冻结成单个可执行文件后没有解释器可问版本（preflight.sh 靠这条判断版本），
+    # 所以版本号必须能从 CLI 自己拿到。
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"patsight-cli {__version__}",
+        help="print the version and exit",
+    )
 
     sub = parser.add_subparsers(dest="command_name", required=True)
 
@@ -717,10 +923,17 @@ def build_parser() -> argparse.ArgumentParser:
             default="default",
             help="Client instance name (token key suffix)",
         )
-        p.add_argument("--workdir", help="Output directory for downloads (default: env or ~/.local/share/...)")
+        p.add_argument("--workdir", help="Output directory for downloads (default: env or platform state dir)")
         p.add_argument("--account", help="OPS / PatSight account")
         p.add_argument("--password", help="OPS / PatSight password")
         p.add_argument("--token", help="Existing OPS token")
+        p.add_argument(
+            "--api-key",
+            help=(
+                "PatSight API key (env: PATSIGHT_API_KEY). "
+                "Replaces account/password: no OPS login, no token refresh"
+            ),
+        )
         p.add_argument("--folder-id", type=int, required=folder_id_required, help=folder_id_help)
         p.add_argument(
             "--patsight-url",
@@ -838,6 +1051,70 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_rep.add_argument("-o", "--output", help="Output HTML path (default: patsight_report.html)")
     p_rep.set_defaults(func=cmd_report)
+
+    p_image = sub.add_parser("image", help="Recognize chemical structure images with MolVision")
+    image_sub = p_image.add_subparsers(dest="image_command", required=True)
+
+    p_image_extract = image_sub.add_parser("extract", help="Upload one image and return recognized structures")
+    add_client_flags(p_image_extract, client_name_flag="--client-name")
+    p_image_extract.add_argument("--image-path", required=True, help="Path to the chemical structure image")
+    p_image_extract.add_argument(
+        "--label",
+        default="molvision",
+        choices=["molvision", "patsight", "iupac"],
+        help="Existing backend attribution label (default: molvision)",
+    )
+    p_image_extract.set_defaults(func=cmd_image_extract)
+
+    p_structure = sub.add_parser("structure", help="Search structures in accessible patents")
+    structure_sub = p_structure.add_subparsers(dest="structure_command", required=True)
+
+    p_structure_search = structure_sub.add_parser(
+        "search",
+        help="Find substructure matches and export them to CSV",
+    )
+    add_client_flags(p_structure_search, client_name_flag="--client-name")
+    p_structure_search.add_argument("--smiles", required=True, help="Substructure SMILES")
+    p_structure_search.add_argument(
+        "--view",
+        type=int,
+        default=None,
+        help="Optional environment view: 0=main, 1=IUPAC",
+    )
+    p_structure_search.add_argument(
+        "-o",
+        "--output",
+        help="CSV output path (default: <workdir>/patsight_structure_search_<timestamp>.csv)",
+    )
+    p_structure_search.set_defaults(func=cmd_structure_search)
+
+    p_activity = sub.add_parser("activity", help="Inspect and filter assay records")
+    activity_sub = p_activity.add_subparsers(dest="activity_command", required=True)
+
+    p_activity_list = activity_sub.add_parser(
+        "list",
+        help="Fetch all activities and filter them locally",
+    )
+    add_client_flags(p_activity_list, client_name_flag="--client-name")
+    p_activity_list.add_argument("--task-id", type=int, required=True, help="Patent task id")
+    p_activity_list.add_argument(
+        "--data-type",
+        choices=["bio", "admet"],
+        default="bio",
+        help="Activity data set: bio (default) or admet",
+    )
+    p_activity_list.add_argument("--model", default=None, help="Bioassay model substring filter")
+    p_activity_list.add_argument("--parameter", default=None, help="Measurement parameter substring filter")
+    p_activity_list.add_argument("--unit", default=None, help="Unit substring filter")
+    p_activity_list.add_argument(
+        "--value-op",
+        choices=["contains", "eq", "ne", "lt", "le", "gt", "ge"],
+        default="contains",
+        help="Comparison for --value (numeric for lt/le/gt/ge)",
+    )
+    p_activity_list.add_argument("--value", default=None, help="Activity value filter")
+    p_activity_list.add_argument("-o", "--output", help="Optional CSV output path")
+    p_activity_list.set_defaults(func=cmd_activity_list)
 
     p_shared = sub.add_parser("shared-folder", help="Manage PatSight shared folders")
     shared_sub = p_shared.add_subparsers(dest="shared_folder_command", required=True)
@@ -1093,10 +1370,25 @@ def main() -> None:
     setup_logging(args.verbose)
     try:
         args.func(args)
+    except PatSightAuthError as e:
+        # PatSightAuthError 继承自 clients.patsight.PatSightError(RuntimeError)，不是
+        # ClientError/ExportError 的子类，前面不会先接住它。放在最前面是为了让这一点
+        # 显而易见。认证被拒是预期内的失败，不是"unexpected error"；没有这一条时，
+        # 同一个 401 从 _request 直接抛出的走 exit 3，被 submit_job 等包过的走 exit 2
+        # ——同一件事两种退出码，按退出码判断的脚本会分叉。SKILL.md 让 agent 匹配消息里的
+        # "HTTP 401"，那条路径在包装后仍然保留，所以只统一退出码。
+        print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False, indent=2), file=sys.stderr)
+        sys.exit(2)
     except ClientError as e:
         print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False, indent=2), file=sys.stderr)
         sys.exit(2)
     except ExportError as e:
+        print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False, indent=2), file=sys.stderr)
+        sys.exit(2)
+    except PatSightError as e:
+        # 同一种远端失败从客户端直接抛出（例如图片路径检查、结构检索分页、活性拉取）
+        # 和经 submit_job 包装后抛出的 ClientError 必须保持同一个退出码；否则脚本
+        # 只能靠消息文本区分，命令之间的契约会分叉。
         print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False, indent=2), file=sys.stderr)
         sys.exit(2)
     except Exception as e:

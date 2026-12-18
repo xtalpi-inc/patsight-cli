@@ -5,13 +5,14 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import mimetypes
 import os
 import random
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, Literal, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import requests
 from requests import Response, Session
@@ -32,7 +33,7 @@ from patsight_cli.pdf_slice import resolve_pdf_slice
 from patsight_cli.submit_cache import build_submit_cache_key, matches_submit_cache
 from patsight_cli.models import JobResult, JobStatus as RemoteJobStatus
 from patsight_cli.registry import ClientRegistry
-from patsight_cli.store import JobStatusEnum
+from patsight_cli.store import JobStatusEnum, default_state_dir
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,27 @@ def ops_verify_endpoint(ops_origin: str) -> str:
     return f"{ops_origin.rstrip('/')}/api/public/token/verify"
 
 
+def _subapp_site_address(origin: str, host_path: str, query_key: str, sub_path: str) -> str:
+    """Build the Wujie-synced URL for a PatSight sub-app route.
+
+    Wujie stores the sub-app path (including its query) in the host URL under the
+    sub-app name.  The value must be URL-encoded so the host router does not split
+    the inner query into host query parameters.
+    """
+    return f"{origin}/{host_path}?{query_key}={quote(sub_path, safe='')}"
+
+
+def _list_site_address(origin: str, job_type: str) -> str:
+    if job_type in {"iupac", "iupacAndStructure"}:
+        return _subapp_site_address(origin, "iupac", "iupac", "/iupac?activeMenu=all&isNode=0")
+    return _subapp_site_address(
+        origin,
+        "patsight",
+        "patsight-app",
+        "/patent-list?activeMenu=all&isNode=0",
+    )
+
+
 def _default_workdir() -> str:
     raw = (
         os.environ.get("PATSIGHT_CLI_WORKDIR")
@@ -71,10 +93,8 @@ def _default_workdir() -> str:
     ).strip()
     if raw:
         return os.path.expanduser(raw)
-    return str(Path.home() / ".local" / "share" / "patsight-cli" / "output")
+    return str(default_state_dir() / "output")
 
-
-DEFAULT_WORKDIR = _default_workdir()
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
 AUTH_STATUS = {401, 403}
@@ -334,6 +354,7 @@ class PatSightClient(RemoteJobClient):
         account: Optional[str] = None,
         password: Optional[str] = None,
         token: Optional[str] = None,
+        api_key: Optional[str] = None,
         folder_id: Optional[int] = None,
         patsight_url: Optional[str] = None,
         ops_url: Optional[str] = None,
@@ -341,10 +362,10 @@ class PatSightClient(RemoteJobClient):
         ops_token_url: Optional[str] = None,
         verify_url: Optional[str] = None,
         session: Optional[Session] = None,
-        workdir: str = DEFAULT_WORKDIR,
+        workdir: Optional[str] = None,
         **kwargs: Any,
     ) -> None:
-        super().__init__(name=name, workdir=workdir, **kwargs)
+        super().__init__(name=name, workdir=workdir or _default_workdir(), **kwargs)
 
         patsight_origin = _origin(patsight_url, "PATSIGHT_URL", _DEFAULT_PATSIGHT_ORIGIN)
         ops_origin = _origin(ops_url, "OPS_URL", _DEFAULT_OPS_ORIGIN)
@@ -369,6 +390,9 @@ class PatSightClient(RemoteJobClient):
             or os.environ.get("PATSIGHT_OPS_PASSWORD")
             or os.environ.get("PATSIGHT_PASSWORD")
         )
+        token_supplied = bool(token)
+        account_supplied = bool(account)
+        password_supplied = bool(password)
         self.token = (
             token
             or os.environ.get("PATSIGHT_TOKEN")
@@ -378,6 +402,19 @@ class PatSightClient(RemoteJobClient):
                 else None
             )
         )
+        # An explicit legacy credential (token, account, or password) is a caller
+        # credential; do not let an ambient API key silently switch the account. An
+        # env or stored credential may still be replaced by an explicitly configured
+        # API key, preserving the existing api_key-mode behavior for users who
+        # deliberately migrate.
+        explicit_api_key = str(api_key).strip() if api_key is not None else ""
+        env_api_key = os.environ.get("PATSIGHT_API_KEY", "").strip()
+        if explicit_api_key:
+            self.api_key = explicit_api_key
+        elif token_supplied or account_supplied or password_supplied:
+            self.api_key = None
+        else:
+            self.api_key = env_api_key or None
         self.folder_id = self.config.default_folder_id
 
         self.presigned_url = f"{self.config.base_url}/v1/u/presigned_url"
@@ -393,6 +430,12 @@ class PatSightClient(RemoteJobClient):
         self.login()
 
     def login(self) -> None:
+        if self.api_key:
+            # Key 的有效性由服务端判断。这里不去 OPS 预先校验：多一次网络往返，
+            # 而且 OPS 不认识 Key，问了也只会让错误信息更绕。
+            self.sess.headers["Authorization"] = self.api_key
+            return
+
         if self.token:
             try:
                 verify_payload = self.verify_ops_token(self.token)
@@ -562,11 +605,24 @@ class PatSightClient(RemoteJobClient):
             try:
                 resp = self.sess.request(method, url, **kwargs)
 
-                if resp.status_code in AUTH_STATUS and not auth_retried:
-                    logger.warning("Authorization expired, refreshing token once.")
-                    self.refresh_token()
-                    auth_retried = True
-                    continue
+                if resp.status_code in AUTH_STATUS:
+                    if self.api_key:
+                        # Key 无法刷新，再试一次也只会再失败一次。直接说清楚它被拒了。
+                        raise PatSightAuthError(
+                            "PatSight rejected the request (HTTP {}). The API key may be revoked, "
+                            "expired or invalid; if it is fine, this user may lack access to the "
+                            "resource. Nothing to refresh in key mode.".format(resp.status_code)
+                        )
+                    if not auth_retried:
+                        logger.warning("Authorization expired, refreshing token once.")
+                        self.refresh_token()
+                        auth_retried = True
+                        continue
+                    raise PatSightAuthError(
+                        "PatSight rejected the request after refreshing the token once (HTTP {}). "
+                        "The account credentials may be invalid or the account may lack access to "
+                        "the resource.".format(resp.status_code)
+                    )
 
                 if resp.status_code in RETRY_STATUS and attempt < self.config.max_retries:
                     logger.warning(
@@ -582,6 +638,13 @@ class PatSightClient(RemoteJobClient):
                 resp.raise_for_status()
                 return resp
 
+            except requests.HTTPError as exc:
+                # raise_for_status 抛的 HTTPError 也是 RequestException，不单独接住就会被下面
+                # 那条当成网络抖动重试。走到这里的要么是 AUTH_STATUS / RETRY_STATUS 之外的
+                # 状态码，要么是重试次数已经用完：再试只会在同样的响应上再等一遍，直接报错。
+                raise PatSightError(
+                    f"Request failed: {method} {url} (HTTP {resp.status_code}); last_error={exc}"
+                ) from exc
             except requests.RequestException as exc:
                 last_exc = exc
                 if attempt < self.config.max_retries:
@@ -594,7 +657,9 @@ class PatSightClient(RemoteJobClient):
                     )
                     self._sleep_backoff(attempt)
                     continue
-                raise PatSightError(f"Request failed: {method} {url}; last_error={exc}") from exc
+                raise PatSightError(
+                    f"Request failed: {method} {url}; last_error={exc}"
+                ) from exc
 
         raise PatSightError(f"Unexpected retry loop end: {method} {url}; last_error={last_exc}")
 
@@ -945,10 +1010,66 @@ class PatSightClient(RemoteJobClient):
         resp = self._request("GET", url, params={"request_id": int(time.time() * 1000)})
         return self._parse_json_response(resp)
 
-    def list_structure_ids(self, task_id: str) -> list[int]:
+    def extract_molecules_from_image(
+        self,
+        image_path: str,
+        *,
+        label: str = "molvision",
+    ) -> Dict[str, Any]:
+        """上传一张化学结构图并等待同步识别结果。
+
+        复用现有鉴权接口 ``/patent/api/v1/u/extractor/image/molecules``。
+        上传文件名固定成 ``image.<ext>``：后端按最后一个点拆分扩展名，带多个
+        点的原始文件名会被它判成非法文件名。
+        """
+        path = Path(image_path)
+        if not path.is_file():
+            raise PatSightError(f"Image file not found: {image_path}")
+        suffix = path.suffix.lower()
+        if not suffix or suffix == ".":
+            raise PatSightError(f"Image file has no extension: {image_path}")
+        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        image_bytes = path.read_bytes()
+        url = f"{self.config.base_url}/v1/u/extractor/image/molecules"
+        resp = self._request(
+            "POST",
+            url,
+            files={"image": (f"image{suffix}", image_bytes, content_type)},
+            data={"label": label},
+        )
+        return self._parse_json_response(resp)
+
+    def get_task_structures(
+        self,
+        task_id: str,
+        *,
+        sub_structure: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """查询任务的结构视图；传入 substructure 时只返回匹配结构。"""
         url = f"{self.config.base_url}/v3/extractor/task/{task_id}/structures"
-        resp = self._request("GET", url)
-        data = self._parse_json_response(resp)
+        params: Dict[str, Any] = {}
+        if sub_structure:
+            params["sub_structure"] = sub_structure
+        resp = self._request("GET", url, params=params or None)
+        return self._parse_json_response(resp)
+
+    def get_task_compounds(
+        self,
+        task_id: str,
+        *,
+        bioactivity_data_type: int = 0,
+        mode: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """查询任务的化合物与活性明细。"""
+        url = f"{self.config.base_url}/v3/extractor/task/{task_id}/compounds"
+        params: Dict[str, Any] = {"bioactivity_data_type": bioactivity_data_type}
+        if mode:
+            params["mode"] = mode
+        resp = self._request("GET", url, params=params)
+        return self._parse_json_response(resp)
+
+    def list_structure_ids(self, task_id: str) -> list[int]:
+        data = self.get_task_structures(task_id)
         structures = (data.get("data") or {}).get("structures") or []
         ids: list[int] = []
         for item in structures:
@@ -966,20 +1087,17 @@ class PatSightClient(RemoteJobClient):
         mode: Optional[str] = "properties",
     ) -> list[Dict[str, Optional[int]]]:
         """Fetch compound rows from backend and convert to export ``ids`` payload."""
-        url = f"{self.config.base_url}/v3/extractor/task/{task_id}/compounds"
-        params: Dict[str, Any] = {"bioactivity_data_type": bioactivity_data_type}
-        if mode:
-            params["mode"] = mode
-        resp = self._request("GET", url, params=params)
-        data = self._parse_json_response(resp)
+        data = self.get_task_compounds(
+            task_id,
+            bioactivity_data_type=bioactivity_data_type,
+            mode=mode,
+        )
         compounds = (data.get("data") or {}).get("compounds") or []
         return compound_rows_to_export_ids(compounds)
 
     def list_structure_export_ids(self, task_id: str) -> list[Dict[str, Optional[int]]]:
         """Fetch structure rows for IUPAC/structure export via ``/export``."""
-        url = f"{self.config.base_url}/v3/extractor/task/{task_id}/structures"
-        resp = self._request("GET", url)
-        data = self._parse_json_response(resp)
+        data = self.get_task_structures(task_id)
         structures = (data.get("data") or {}).get("structures") or []
         return structure_rows_to_export_ids(structures)
 
@@ -1109,10 +1227,7 @@ class PatSightClient(RemoteJobClient):
             if initial_status.get("job_id"):
                 break
 
-        if job_type == "iupacAndStructure":
-            site_address = f"{self.config.patsight_origin}/iupac?iupac=%2Fiupac%3FactiveMenu%3Dall%26isNode%3D0"
-        else:
-            site_address = f"{self.config.patsight_origin}/patsight?patsight-app/patent-list/activeMenu/all"
+        site_address = _list_site_address(self.config.patsight_origin, job_type)
 
         job_id = initial_status.get("job_id", "") or task_id
         if not job_id:
@@ -1156,10 +1271,7 @@ class PatSightClient(RemoteJobClient):
                         job_id and (task_job_id == str(job_id) or task_uuid == str(job_id))
                     ):
                         jt = api_action_to_job_type(str(task.get("action", "0")))
-                        if jt == "iupacAndStructure":
-                            site_address = f"{self.config.patsight_origin}/iupac?iupac=%2Fiupac%3FactiveMenu%3Dall%26isNode%3D0"
-                        else:
-                            site_address = f"{self.config.patsight_origin}/patsight?patsight-app/patent-list/activeMenu/all"
+                        site_address = _list_site_address(self.config.patsight_origin, jt)
                         return {
                             "job_id": task_job_id or task_uuid or str(job_id),
                             "doc_only_id": doc_only_id,
@@ -1269,15 +1381,23 @@ class PatSightClient(RemoteJobClient):
             export_type=export_type,
             file_format=file_format,
         )
-        data_type_map = {
-            "structureAndActivity": "patsight?patsight-app=/view-results/overview?",
-            "structureAndActivityReaction": "patsight?patsight-app=/view-results/overview?",
-            "reaction": "patsight?patsight-app=/reaction-results/overview?",
-            "iupac": "iupac?iupac=/patent-result/overview?",
-            "iupacAndStructure": "iupac?iupac=/patent-result/overview?",
-            "structure": "patsight?patsight-app=/view-results/overview?",
+        result_site_routes = {
+            "structureAndActivity": ("patsight", "patsight-app", "/view-results/overview"),
+            "structureAndActivityReaction": ("patsight", "patsight-app", "/view-results/overview"),
+            "reaction": ("patsight", "patsight-app", "/reaction-results/overview"),
+            "iupac": ("iupac", "iupac", "/patent-result/overview"),
+            "iupacAndStructure": ("iupac", "iupac", "/patent-result/overview"),
+            "structure": ("patsight", "patsight-app", "/view-results/overview"),
         }
-        path_suffix = data_type_map.get(resolved_type, data_type_map["structureAndActivity"])
+        host_path, query_key, sub_path = result_site_routes.get(
+            resolved_type, result_site_routes["structureAndActivity"]
+        )
+        site_address = _subapp_site_address(
+            self.config.patsight_origin,
+            host_path,
+            query_key,
+            f"{sub_path}?fileId={task_id}",
+        )
         result = {
             "job_id": str(job_id),
             "filename": task.get("file_name", ""),
@@ -1293,7 +1413,7 @@ class PatSightClient(RemoteJobClient):
             "abstract": task.get("abstract", ""),
             "handle": task.get("job_handle", ""),
             "credit_used": task.get("credit", 0),
-            "site_address": (f"{self.config.patsight_origin}/{path_suffix}fileId={job_id}"),
+            "site_address": site_address,
         }
         return JobResult(
             job_id=str(job_id),

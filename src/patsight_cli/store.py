@@ -3,12 +3,27 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import Optional
+
+
+def _state_dir_for(platform: str, localappdata: str, home: Path) -> Path:
+    """按平台规则算状态目录；拆出来是为了在任意平台上都能验证两条路径规则。"""
+    if platform == "nt":
+        base = localappdata.strip()
+        if base:
+            return Path(base) / "patsight-cli"
+    return home / ".local" / "share" / "patsight-cli"
+
+
+def default_state_dir() -> Path:
+    """本地状态目录。Windows 用 %LOCALAPPDATA%，其余平台沿用 ~/.local/share。"""
+    return _state_dir_for(os.name, os.environ.get("LOCALAPPDATA") or "", Path.home())
 
 
 def _default_db_path() -> str:
@@ -20,7 +35,24 @@ def _default_db_path() -> str:
     ).strip()
     if raw:
         return os.path.expanduser(raw)
-    return str(Path.home() / ".local" / "share" / "patsight-cli" / "tasks.db")
+    target = default_state_dir() / "tasks.db"
+    _copy_legacy_windows_db(target)
+    return str(target)
+
+
+def _copy_legacy_windows_db(target: Path) -> None:
+    """Copy the pre-LOCALAPPDATA Windows database once; never overwrite a new one."""
+    if os.name != "nt" or target.exists():
+        return
+    legacy = Path.home() / ".local" / "share" / "patsight-cli" / "tasks.db"
+    if not legacy.exists():
+        return
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(legacy, target)
+    except OSError:
+        # A read-only home must not make the CLI unusable; leave the old file for retry.
+        pass
 
 
 def utcnow() -> str:

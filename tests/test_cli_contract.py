@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -73,9 +74,30 @@ def test_cli_clients_lists_patsight_backend() -> None:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
 
     assert json.loads(completed.stdout) == {"clients": ["patsight"]}
+
+
+def test_cli_version_flag_prints_package_version() -> None:
+    """
+    参数：无
+    返回值：None
+    描述：验证 --version 和 -V 能直接报出版本退出，不依赖解释器（冻结成 exe 后只能靠这条路）。
+    """
+    import patsight_cli
+
+    for flag in ("--version", "-V"):
+        completed = subprocess.run(
+            [sys.executable, "-m", "patsight_cli.cli.main", flag],
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+
+        assert completed.stdout.strip() == f"patsight-cli {patsight_cli.__version__}"
 
 
 def test_cli_report_from_json_generates_html(tmp_path: Path) -> None:
@@ -115,7 +137,35 @@ def test_cli_report_from_json_generates_html(tmp_path: Path) -> None:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
 
     assert json.loads(completed.stdout)["ok"] is True
     assert "reaction job completed successfully" in output_file.read_text(encoding="utf-8")
+
+
+def test_cli_loads_dotenv_from_the_working_directory(tmp_path: Path) -> None:
+    """
+    参数：(tmp_path: Path)
+    返回值：None
+    描述：验证 pip 安装的 CLI 也会读用户工作目录的 .env，而不是从安装目录找。
+    """
+    (tmp_path / ".env").write_text("PATSIGHT_API_KEY=xak_from_dotenv\n", encoding="utf-8")
+    env = dict(os.environ)
+    env.pop("PATSIGHT_API_KEY", None)
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import os; from patsight_cli.cli.main import build_parser; "
+            "build_parser(); print(os.environ.get('PATSIGHT_API_KEY'))",
+        ],
+        cwd=tmp_path,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+
+    assert completed.stdout.strip() == "xak_from_dotenv"
