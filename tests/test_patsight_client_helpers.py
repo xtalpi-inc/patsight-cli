@@ -6,6 +6,7 @@ import pytest
 
 from patsight_cli.clients.patsight import (
     VIEW1_JOB_TYPES,
+    _default_workdir,
     coerce_job_type_slug,
     format_statistics_summary,
     normalize_status,
@@ -76,3 +77,25 @@ def test_status_and_statistics_normalization() -> None:
         "structures_total=5 | named_structures=3(with_properties=2) | "
         "properties=9(with_structures=4)"
     )
+
+
+def test_default_workdir_uses_shared_state_dir(monkeypatch, tmp_path) -> None:
+    """参数：monkeypatch、tmp_path；返回：None；描述：Windows 等平台共用同一套状态目录规则。"""
+    for name in ("PATSIGHT_CLI_WORKDIR", "XCLI_WORKDIR", "PATSIGHT_WORKDIR"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(
+        "patsight_cli.clients.patsight.default_state_dir", lambda: tmp_path
+    )
+
+    assert _default_workdir() == str(tmp_path / "output")
+
+
+def test_default_workdir_env_override_wins(monkeypatch, tmp_path) -> None:
+    """参数：monkeypatch、tmp_path；返回：None；描述：显式设置工作目录时忽略状态目录。"""
+    monkeypatch.setenv("PATSIGHT_CLI_WORKDIR", str(tmp_path / "custom"))
+    monkeypatch.setattr(
+        "patsight_cli.clients.patsight.default_state_dir",
+        lambda: pytest.fail("should not consult the default state dir"),
+    )
+
+    assert _default_workdir() == str(tmp_path / "custom")
