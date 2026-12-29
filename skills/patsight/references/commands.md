@@ -31,7 +31,7 @@ patsight-cli submit --pdf-path <pdf> [--job-type <type>] [--pages <range>] [--re
 | `--pages` | 页范围。单类型 `'1-5,7'`；复合类型分号分段 `'1-5;9-12'`。省略即全文 |
 | `--remark` | 备注，最长 139 字符，会存到任务上 |
 | `--payload` / `--payload-file` | 直接给完整 JSON payload，绕过上面这些参数 |
-| `--action` | 已废弃的原始 API action 字符串，只在排查旧任务时用 |
+| `--action` | 已废弃的原始 API action 字符串；设置时会覆盖 `--job-type`，用于提交新任务 |
 
 job-type 取值：
 

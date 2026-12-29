@@ -31,7 +31,7 @@ patsight-cli submit --pdf-path <pdf> [--job-type <type>] [--pages <range>] [--re
 | `--pages` | Page range. Single type `'1-5,7'`; composite types separated with semicolons `'1-5;9-12'`. Omit for the whole document |
 | `--remark` | Remark, at most 139 characters, stored on the job |
 | `--payload` / `--payload-file` | Hand over a complete JSON payload and bypass the parameters above |
-| `--action` | Deprecated raw API action string, only for inspecting old jobs |
+| `--action` | Deprecated raw API action string; when set, overrides `--job-type` for a new submission |
 
 job-type values:
 
