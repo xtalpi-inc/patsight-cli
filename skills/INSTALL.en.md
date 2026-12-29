@@ -15,7 +15,7 @@ Use the release package for the platform by default: the CLI and skill files are
 
 **Windows x64**
 
-1. Unzip to e.g. `C:\Tools\patsight-cli`; you should see `patsight-cli.exe` and `skills\`.
+1. Unzip to e.g. `C:\Tools\patsight-cli`; you should see `patsight-cli.exe` and `skills\`. Enter that directory in PowerShell: `Set-Location 'C:\Tools\patsight-cli'`.
 2. Add that folder to the user `PATH`; in the current PowerShell window you can temporarily set `$env:Path = "C:\Tools\patsight-cli;$env:Path"`, or change it permanently in Windows environment settings or with:
    ```powershell
    $dir = 'C:\Tools\patsight-cli'
@@ -25,7 +25,7 @@ Use the release package for the platform by default: the CLI and skill files are
    ```
    Open a new terminal after changing PATH.
 3. Set the key: in the current window use `$env:PATSIGHT_API_KEY = "xak_..."`. Alternatively write `PATSIGHT_API_KEY=xak_...` into `.env` in the directory where you run the command (or one of its parents); when running from the unzipped folder, that is the folder itself (do not commit `.env`). Note that the self-check reads the environment only, not `.env`; if you only use `.env`, set the environment temporarily for the self-check or skip it.
-4. Then follow steps 1 to 3 below to find your skills directory, copy the skill, and run `preflight.ps1`.
+4. Then follow steps 1 to 4 below to find your skills directory, copy the skill, and run `preflight.ps1`.
 
 **macOS / Linux**
 
@@ -33,17 +33,18 @@ Use the release package for the platform by default: the CLI and skill files are
    ```bash
    mkdir -p "$HOME/.local/opt/patsight-cli"
    tar -xzf patsight-cli-<version>-macos-arm64.tar.gz -C "$HOME/.local/opt/patsight-cli"
+   cd "$HOME/.local/opt/patsight-cli"
    export PATH="$HOME/.local/opt/patsight-cli:$PATH"
    ```
    Replace `macos-arm64` in the filename with `macos-x64` for Intel Macs, or with `linux-x64` on Linux. To keep `PATH` in new shells, add the `export` line to `~/.zshrc` or `~/.bashrc`.
 2. Set the key: in the current window use `export PATSIGHT_API_KEY="xak_..."`. Alternatively write `PATSIGHT_API_KEY=xak_...` into `.env` in the directory where you run the command (or one of its parents); the self-check reads the environment only, not `.env`.
-3. Then follow steps 1 to 3 below to find your skills directory, copy the skill, and run `preflight.sh`.
+3. Then follow steps 1 to 4 below to find your skills directory, copy the skill, and run `preflight.sh`.
 
 See the Prebuilt executables section of the README for the full download and checksum instructions.
 
 ## When no prebuilt package matches your platform
 
-Prebuilt packages only cover Windows x64, macOS arm64/x64, and Linux x64. If your platform or architecture is not listed, install the CLI via the README's "Python package" method; it requires Python 3.11+ and pip. For a pre-release, install the matching tag rather than the default branch. The Python package does not include `skills/`; get the skill from a release archive or the same version of the repository, then continue with steps 1 to 3 below.
+Prebuilt packages only cover Windows x64, macOS arm64/x64, and Linux x64. If your platform or architecture is not listed, install the CLI via the README's "Python package" method; it requires Python 3.11+ and pip. For a pre-release, install the matching tag rather than the default branch. The Python package does not include `skills/`; get the skill from a release archive or the same version of the repository, then continue with steps 1 to 4 below.
 
 ## 1. Find your own skills directory
 

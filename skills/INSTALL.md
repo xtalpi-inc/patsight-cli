@@ -15,7 +15,7 @@
 
 **Windows x64**
 
-1. 解压到例如 `C:\Tools\patsight-cli`，应看到 `patsight-cli.exe` 和 `skills\`。
+1. 解压到例如 `C:\Tools\patsight-cli`，应看到 `patsight-cli.exe` 和 `skills\`；在 PowerShell 里进入该目录：`Set-Location 'C:\Tools\patsight-cli'`。
 2. 把该目录加入用户 `PATH`；当前 PowerShell 窗口可以先临时设置 `$env:Path = "C:\Tools\patsight-cli;$env:Path"`，永久修改用 Windows 的“编辑系统环境变量”或下面的命令：
    ```powershell
    $dir = 'C:\Tools\patsight-cli'
@@ -25,7 +25,7 @@
    ```
    改完 PATH 要新开终端才生效。
 3. 设置 Key：当前窗口用 `$env:PATSIGHT_API_KEY = "xak_..."`。也可以把 `PATSIGHT_API_KEY=xak_...` 写进运行命令时当前目录（或其上级目录）的 `.env`；从解压目录运行时就是该目录（不要把 `.env` 提交到版本库）。注意自检脚本只读环境变量，不读 `.env`；只用 `.env` 时先临时设置一次环境变量，或跳过自检。
-4. 然后按下面的第 1 至第 3 步找到 skills 目录、拷贝 skill 并跑 `preflight.ps1`。
+4. 然后按下面的第 1 至第 4 步找到 skills 目录、拷贝 skill 并跑 `preflight.ps1`。
 
 **macOS / Linux**
 
@@ -33,17 +33,18 @@
    ```bash
    mkdir -p "$HOME/.local/opt/patsight-cli"
    tar -xzf patsight-cli-<版本>-macos-arm64.tar.gz -C "$HOME/.local/opt/patsight-cli"
+   cd "$HOME/.local/opt/patsight-cli"
    export PATH="$HOME/.local/opt/patsight-cli:$PATH"
    ```
    Intel Mac 把文件名里的 `macos-arm64` 换成 `macos-x64`，Linux 换成 `linux-x64`。要让 `PATH` 在新 shell 中生效，把 `export` 那行加到 `~/.zshrc` 或 `~/.bashrc`。
 2. 设置 Key：当前窗口用 `export PATSIGHT_API_KEY="xak_..."`。也可以把 `PATSIGHT_API_KEY=xak_...` 写进运行命令时当前目录（或其上级目录）的 `.env`；自检脚本只读环境变量，不读 `.env`。
-3. 然后按下面的第 1 至第 3 步找到 skills 目录、拷贝 skill 并跑 `preflight.sh`。
+3. 然后按下面的第 1 至第 4 步找到 skills 目录、拷贝 skill 并跑 `preflight.sh`。
 
 完整的下载、校验和说明见 README 的 Prebuilt executables 一节。
 
 ## 当前平台没有预编译包时
 
-预编译包只覆盖 Windows x64、macOS arm64/x64 和 Linux x64。如果当前平台或架构不在其中，改用 README 的「Python package」方式安装 CLI，需要 Python 3.11+ 和 pip；预发布版请安装对应的 tag，不要用默认分支。Python 包不包含 `skills/`，skill 仍从 release 包或同版本仓库获取，然后继续下面的第 1 至第 3 步。
+预编译包只覆盖 Windows x64、macOS arm64/x64 和 Linux x64。如果当前平台或架构不在其中，改用 README 的「Python package」方式安装 CLI，需要 Python 3.11+ 和 pip；预发布版请安装对应的 tag，不要用默认分支。Python 包不包含 `skills/`，skill 仍从 release 包或同版本仓库获取，然后继续下面的第 1 至第 4 步。
 
 ## 1. 找到你自己的 skills 目录
 
