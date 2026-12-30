@@ -35,14 +35,16 @@ patsight-cli submit --pdf-path <pdf> [--job-type <type>] [--pages <range>] [--re
 
 job-type values:
 
-| Value | What is extracted |
-|---|---|
-| `structureAndActivity` | structure + biological activity |
-| `structure` | structure only |
-| `iupac` | IUPAC name only |
-| `iupacAndStructure` | IUPAC + structure |
-| `reaction` | reaction |
-| `structureAndActivityReaction` | structure + activity + reaction |
+| Value | What is extracted | Backend action |
+|---|---|---|
+| `structureAndActivity` | structure + biological activity | `0` |
+| `structure` | structure only | `2` |
+| `iupac` | IUPAC name only | `6` |
+| `iupacAndStructure` | IUPAC + structure | `26` |
+| `reaction` | reaction | `1` |
+| `structureAndActivityReaction` | structure + activity + reaction | `0,1` |
+
+`structure` (action 2) is a pure-structure job, but like actions 6 and 26 it lives in the IUPAC environment. Editing an existing structure with the plain `structure edit` command is rejected; use `structure edit-iupac` instead.
 
 Main fields in the JSON output:
 

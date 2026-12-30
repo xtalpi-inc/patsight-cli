@@ -48,7 +48,7 @@ class _StatusClient(PatSightClient):
 @pytest.mark.parametrize(
     ("job_type", "expected_path"),
     [
-        ("structure", "/patsight?patsight-app=%2Fview-results%2Foverview%3FfileId%3Dtask-id-123"),
+        ("structure", "/iupac?iupac=%2Fpatent-result%2Foverview%3FfileId%3Dtask-id-123"),
         (
             "structureAndActivity",
             "/patsight?patsight-app=%2Fview-results%2Foverview%3FfileId%3Dtask-id-123",
@@ -91,6 +91,10 @@ def test_result_site_address_uses_task_id(job_type: str, expected_path: str) -> 
         ),
         (
             "26",
+            f"{_ORIGIN}/iupac?iupac=%2Fiupac%3FactiveMenu%3Dall%26isNode%3D0",
+        ),
+        (
+            "2",
             f"{_ORIGIN}/iupac?iupac=%2Fiupac%3FactiveMenu%3Dall%26isNode%3D0",
         ),
         (

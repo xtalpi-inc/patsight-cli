@@ -74,7 +74,7 @@ def _subapp_site_address(origin: str, host_path: str, query_key: str, sub_path: 
 
 
 def _list_site_address(origin: str, job_type: str) -> str:
-    if job_type in {"iupac", "iupacAndStructure"}:
+    if job_type in {"structure", "iupac", "iupacAndStructure"}:
         return _subapp_site_address(origin, "iupac", "iupac", "/iupac?activeMenu=all&isNode=0")
     return _subapp_site_address(
         origin,
@@ -1543,7 +1543,7 @@ class PatSightClient(RemoteJobClient):
             "reaction": ("patsight", "patsight-app", "/reaction-results/overview"),
             "iupac": ("iupac", "iupac", "/patent-result/overview"),
             "iupacAndStructure": ("iupac", "iupac", "/patent-result/overview"),
-            "structure": ("patsight", "patsight-app", "/view-results/overview"),
+            "structure": ("iupac", "iupac", "/patent-result/overview"),
         }
         host_path, query_key, sub_path = result_site_routes.get(
             resolved_type, result_site_routes["structureAndActivity"]

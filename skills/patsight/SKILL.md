@@ -47,14 +47,16 @@ patsight-cli submit --pdf-path ./US1234567B2.pdf --job-type structureAndActivity
 
 `--job-type` 决定抽取什么：
 
-| job-type | 抽取内容 |
-|---|---|
-| `structureAndActivity` | 结构 + 生物活性（最常用） |
-| `structure` | 只要结构 |
-| `iupac` | 只要 IUPAC 名称 |
-| `iupacAndStructure` | IUPAC + 结构 |
-| `reaction` | 反应式 |
-| `structureAndActivityReaction` | 结构 + 活性 + 反应 |
+| job-type | 抽取内容 | 后端 action |
+|---|---|---|
+| `structureAndActivity` | 结构 + 生物活性（最常用） | `0` |
+| `structure` | 只要结构 | `2` |
+| `iupac` | 只要 IUPAC 名称 | `6` |
+| `iupacAndStructure` | IUPAC + 结构 | `26` |
+| `reaction` | 反应式 | `1` |
+| `structureAndActivityReaction` | 结构 + 活性 + 反应 | `0,1` |
+
+`structure`（action 2）是纯结构任务，但和 6/26 一样位于 IUPAC 环境；编辑已有结构时普通 `structure edit` 会被拒绝，必须使用 `structure edit-iupac`。
 
 只抽部分页面用 `--pages`，例如 `--pages '1-5,7'`；复合类型用分号分段：`--pages '1-5;9-12'`。省略就是全文。
 
@@ -180,7 +182,7 @@ patsight-cli activity edit --task-id 123 --mol-id 456 --property-id 789 --assay-
 
 各命令的分工：
 
-- `structure edit`：非 IUPAC 任务（动作不含 2、6 或 26）的页面结构，按任务或共享访问权限判断。IUPAC 环境任务（动作含 2、6 或 26）会被拒绝，必须走 `structure edit-iupac`。
+- `structure edit`：非 IUPAC 任务（动作不含 2、6 或 26）的页面结构，按任务或共享访问权限判断。IUPAC 环境任务（动作含 2、6 或 26）会被拒绝，必须走 `structure edit-iupac`；action 2 虽是纯结构任务，也在这个环境里。
 - `structure edit-compound`：化合物共享结构；`--data-type bio|admet` 只是选择视图，预览的 `impact` 会提示两边的视图一起变。
 - `structure edit-iupac`：IUPAC 名称和结构，只有任务所有者能写。只给 `--iupac-name` 时用现有的名称转 SMILES 接口校验并生成结构；只给 `--smiles` 时服务端会重新生成名称，预览会提示旧名称不再保留。
 - `activity edit`：只改现有活性记录的 `bioassay_model`、`measurement_parameter`、`unit`、`qualitative_value` 中被传的参数，其余三个字段保持原值。`--data-type` 必须和记录实际类型一致。

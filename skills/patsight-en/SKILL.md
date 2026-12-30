@@ -47,14 +47,16 @@ It prints JSON; take `job_id` from it. For a batch, call it once per file in a l
 
 `--job-type` decides what is extracted:
 
-| job-type | What is extracted |
-|---|---|
-| `structureAndActivity` | structure + biological activity (the usual choice) |
-| `structure` | structure only |
-| `iupac` | IUPAC name only |
-| `iupacAndStructure` | IUPAC + structure |
-| `reaction` | reaction |
-| `structureAndActivityReaction` | structure + activity + reaction |
+| job-type | What is extracted | Backend action |
+|---|---|---|
+| `structureAndActivity` | structure + biological activity (the usual choice) | `0` |
+| `structure` | structure only | `2` |
+| `iupac` | IUPAC name only | `6` |
+| `iupacAndStructure` | IUPAC + structure | `26` |
+| `reaction` | reaction | `1` |
+| `structureAndActivityReaction` | structure + activity + reaction | `0,1` |
+
+`structure` (action 2) is a pure-structure job, but like actions 6 and 26 it lives in the IUPAC environment. Editing an existing structure with the plain `structure edit` command is rejected; use `structure edit-iupac` instead.
 
 Use `--pages` for partial documents, for example `--pages '1-5,7'`; for composite job types separate page groups with a semicolon: `--pages '1-5;9-12'`. Omit it to extract the whole document.
 
@@ -180,7 +182,7 @@ Show the preview's `changed_fields` to the user; for `structure edit-compound`, 
 
 What each command covers:
 
-- `structure edit`: page structures of non-IUPAC jobs (no IUPAC actions 2, 6 or 26), subject to task or shared access. IUPAC environment jobs (action contains 2, 6 or 26) are rejected; use `structure edit-iupac`.
+- `structure edit`: page structures of non-IUPAC jobs (no IUPAC actions 2, 6 or 26), subject to task or shared access. IUPAC environment jobs (action contains 2, 6 or 26) are rejected; use `structure edit-iupac`. Action 2 is a pure-structure job and lives in that environment too.
 - `structure edit-compound`: the compound's shared structure. `--data-type bio|admet` only selects the view; the preview's `impact` says both views change.
 - `structure edit-iupac`: IUPAC name and structure, writable only by the task owner. With only `--iupac-name`, the CLI validates the name and generates the structure through the existing name-to-SMILES endpoint. With only `--smiles`, the server regenerates the name; the preview says the old name will not be kept.
 - `activity edit`: changes only supplied values among `bioassay_model`, `measurement_parameter`, `unit` and `qualitative_value`; the other fields keep their current values. `--data-type` must match the record's actual type.

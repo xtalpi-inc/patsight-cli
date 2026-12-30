@@ -35,14 +35,16 @@ patsight-cli submit --pdf-path <pdf> [--job-type <type>] [--pages <range>] [--re
 
 job-type 取值：
 
-| 值 | 抽取内容 |
-|---|---|
-| `structureAndActivity` | 结构 + 生物活性 |
-| `structure` | 只要结构 |
-| `iupac` | 只要 IUPAC 名称 |
-| `iupacAndStructure` | IUPAC + 结构 |
-| `reaction` | 反应式 |
-| `structureAndActivityReaction` | 结构 + 活性 + 反应 |
+| 值 | 抽取内容 | 后端 action |
+|---|---|---|
+| `structureAndActivity` | 结构 + 生物活性 | `0` |
+| `structure` | 只要结构 | `2` |
+| `iupac` | 只要 IUPAC 名称 | `6` |
+| `iupacAndStructure` | IUPAC + 结构 | `26` |
+| `reaction` | 反应式 | `1` |
+| `structureAndActivityReaction` | 结构 + 活性 + 反应 | `0,1` |
+
+`structure`（action 2）是纯结构任务，但和 6/26 一样位于 IUPAC 环境；编辑已有结构时普通 `structure edit` 会被拒绝，必须使用 `structure edit-iupac`。
 
 输出 JSON 里主要字段：
 
