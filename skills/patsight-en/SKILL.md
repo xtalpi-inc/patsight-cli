@@ -180,7 +180,7 @@ Show the preview's `changed_fields` to the user; for `structure edit-compound`, 
 
 What each command covers:
 
-- `structure edit`: page structures of ordinary structure jobs (no IUPAC actions 6 or 26), subject to task or shared access. IUPAC jobs (action contains 6 or 26) are rejected; use `structure edit-iupac`.
+- `structure edit`: page structures of non-IUPAC jobs (no IUPAC actions 2, 6 or 26), subject to task or shared access. IUPAC environment jobs (action contains 2, 6 or 26) are rejected; use `structure edit-iupac`.
 - `structure edit-compound`: the compound's shared structure. `--data-type bio|admet` only selects the view; the preview's `impact` says both views change.
 - `structure edit-iupac`: IUPAC name and structure, writable only by the task owner. With only `--iupac-name`, the CLI validates the name and generates the structure through the existing name-to-SMILES endpoint. With only `--smiles`, the server regenerates the name; the preview says the old name will not be kept.
 - `activity edit`: changes only supplied values among `bioassay_model`, `measurement_parameter`, `unit` and `qualitative_value`; the other fields keep their current values. `--data-type` must match the record's actual type.

@@ -93,7 +93,7 @@ class StructureClient:
                 "molecules": [
                     {
                         "id": row["id"],
-                        "property_id": None if self.action == "6" else 5,
+                        "property_id": None if self.action in {"2", "6", "26"} else 5,
                         "structure_id": row["structure_id"],
                         "smiles": self.list_mol_smiles or row["smiles"],
                         "iupac_name": row["iupac_name"],
@@ -260,18 +260,21 @@ def test_structure_noop_is_rejected_even_with_yes(monkeypatch):
     assert client.writes == []
 
 
-def test_pure_structure_task_cannot_use_iupac_edit(monkeypatch):
+def test_pure_structure_task_uses_iupac_edit(monkeypatch, capsys):
     client = StructureClient(action="2")
-    with pytest.raises(ClientError, match="not an IUPAC task"):
-        run_command(
-            monkeypatch, client,
-            ["structure", "edit-iupac", "--task-id", "1", "--mol-id", "9", "--smiles", "CCO", "--yes"],
-        )
-    assert client.writes == []
+    run_command(
+        monkeypatch, client,
+        ["structure", "edit-iupac", "--task-id", "1", "--mol-id", "9", "--smiles", "CCO", "--yes"],
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert payload["status"] == "written"
+    assert client.writes[0][0] == "iupac"
 
 
-def test_iupac_task_cannot_bypass_the_iupac_route(monkeypatch):
-    client = StructureClient(action="6")
+@pytest.mark.parametrize("action", ["2", "6", "26"])
+def test_iupac_task_cannot_bypass_the_iupac_route(monkeypatch, action):
+    client = StructureClient(action=action)
     with pytest.raises(ClientError, match="use structure edit-iupac"):
         run_command(
             monkeypatch, client,

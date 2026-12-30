@@ -274,7 +274,7 @@ It fetches all page structures and filters locally. stdout is `{ok, task_id, cou
 patsight-cli structure edit --task-id <id> --mol-id <id> --smiles <SMILES> [--yes|--interactive]
 ```
 
-Edits a page structure of an ordinary structure job (action does not contain IUPAC actions 6 or 26); IUPAC jobs (actions containing 6 or 26) are rejected. It accepts SMILES only; the CLI generates the paired SDF locally. The preview's `changed_fields` contains only `smiles`.
+Edits a page structure of a non-IUPAC job (action does not contain IUPAC actions 2, 6 or 26); IUPAC environment jobs (actions containing 2, 6 or 26) are rejected. It accepts SMILES only; the CLI generates the paired SDF locally. The preview's `changed_fields` contains only `smiles`.
 
 ## structure edit-compound
 

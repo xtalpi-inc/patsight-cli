@@ -180,7 +180,7 @@ patsight-cli activity edit --task-id 123 --mol-id 456 --property-id 789 --assay-
 
 各命令的分工：
 
-- `structure edit`：普通结构任务（不含 IUPAC 动作 6 或 26）的页面结构，按任务或共享访问权限判断。IUPAC 任务（动作含 6 或 26）会被拒绝，必须走 `structure edit-iupac`。
+- `structure edit`：非 IUPAC 任务（动作不含 2、6 或 26）的页面结构，按任务或共享访问权限判断。IUPAC 环境任务（动作含 2、6 或 26）会被拒绝，必须走 `structure edit-iupac`。
 - `structure edit-compound`：化合物共享结构；`--data-type bio|admet` 只是选择视图，预览的 `impact` 会提示两边的视图一起变。
 - `structure edit-iupac`：IUPAC 名称和结构，只有任务所有者能写。只给 `--iupac-name` 时用现有的名称转 SMILES 接口校验并生成结构；只给 `--smiles` 时服务端会重新生成名称，预览会提示旧名称不再保留。
 - `activity edit`：只改现有活性记录的 `bioassay_model`、`measurement_parameter`、`unit`、`qualitative_value` 中被传的参数，其余三个字段保持原值。`--data-type` 必须和记录实际类型一致。

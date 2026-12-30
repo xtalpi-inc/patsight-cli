@@ -274,7 +274,7 @@ patsight-cli structure list --task-id <id> [--mol-id <id>] [--property-id <id>] 
 patsight-cli structure edit --task-id <id> --mol-id <id> --smiles <SMILES> [--yes|--interactive]
 ```
 
-只改普通结构任务（不含 IUPAC 动作 6 或 26）的页面结构；IUPAC 任务（动作含 6 或 26）会被拒绝。只接受 SMILES，CLI 在本地生成配对 SDF。预览 `changed_fields` 只有 `smiles`。
+只改非 IUPAC 任务（动作不含 2、6 或 26）的页面结构；IUPAC 环境任务（动作含 2、6 或 26）会被拒绝。只接受 SMILES，CLI 在本地生成配对 SDF。预览 `changed_fields` 只有 `smiles`。
 
 ## structure edit-compound
 

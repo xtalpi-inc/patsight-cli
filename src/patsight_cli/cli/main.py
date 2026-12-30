@@ -495,7 +495,7 @@ def _structure_target(client: PatSightClient, task_id: int, args: argparse.Names
         raise ClientError(f"read task failed: {error}")
     detail = detail_response.get("data") or {}
     action_items = {part.strip() for part in str(detail.get("action") or "").split(",") if part.strip()}
-    is_iupac = bool(action_items & {"6", "26"})
+    is_iupac = bool(action_items & {"2", "6", "26"})
     if is_iupac != iupac:
         raise ClientError(
             "This task is an IUPAC task; use structure edit-iupac." if is_iupac
@@ -1504,7 +1504,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_structure_iupac = structure_sub.add_parser(
         "edit-iupac",
-        help="Preview and update one IUPAC-name/structure record (owner-only)",
+        help="Preview and update one IUPAC task structure/name record (actions 2/6/26, owner-only)",
     )
     _add_edit_flags(p_structure_iupac, smiles_required=False, include_compound_selectors=False)
     p_structure_iupac.add_argument(

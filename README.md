@@ -182,7 +182,7 @@ Optional YAML profiles are documented in `docs/examples/profile.yaml` (`--config
 | `structure list` | List molecules and their stable IDs for selecting an edit target. |
 | `structure edit` | Preview and update one ordinary structure from SMILES. |
 | `structure edit-compound` | Preview and update the shared structure of a compound (bioactivity or ADMET view). |
-| `structure edit-iupac` | Preview and update one IUPAC-name/structure record; owner only. |
+| `structure edit-iupac` | Preview and update one IUPAC task structure/name record (actions 2/6/26); owner only. |
 | `activity list` | Expand all biological or ADMET activities and filter them locally. |
 | `activity edit` | Preview and update one existing bioactivity or ADMET assay. |
 | `patent list` | Search the current user's patents by title/abstract keyword or task filters. |
@@ -294,7 +294,7 @@ patsight-cli structure edit --task-id 123 --mol-id 456 --smiles "CCO" --yes
 patsight-cli structure edit-compound --task-id 123 --mol-id 456 --property-id 789 \
   --data-type bio --smiles "CCO"
 
-# IUPAC tasks: owner only; structure-only writes regenerate the name on the server
+# IUPAC tasks (action 2/6/26): owner only; structure-only writes regenerate the name on the server
 patsight-cli structure edit-iupac --task-id 123 --mol-id 456 --iupac-name "ethanol"
 
 # Existing assay record: only the supplied fields change

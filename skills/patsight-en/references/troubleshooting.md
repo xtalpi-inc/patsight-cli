@@ -62,7 +62,7 @@ The server rejected the write, commonly due to 4xx, authentication or validation
 
 ### A plain structure command says to use `structure edit-iupac`
 
-The target job's `action` contains 6 or 26, so it is an IUPAC job. The plain structure route does not update the IUPAC name, so the CLI refuses the write. **What to do**: use `structure edit-iupac`; only the task owner can write through it. **Do not**: force a write through the plain structure route.
+The target job's `action` contains 2, 6 or 26, so it is an IUPAC environment job (including pure-structure jobs). The plain structure route does not update the IUPAC name, so the CLI refuses the write. **What to do**: use `structure edit-iupac`; only the task owner can write through it. **Do not**: force a write through the plain structure route.
 
 ### `structure edit-iupac` fails with an IUPAC-task or owner error
 

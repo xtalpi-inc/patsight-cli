@@ -62,7 +62,7 @@ PatSight 或它背后的校验服务暂时不可用。这和 Key 坏了是两件
 
 ### 普通结构命令提示改用 `structure edit-iupac`
 
-目标任务的 `action` 含 6 或 26，是 IUPAC 任务。普通结构路径不会更新 IUPAC 名称，所以 CLI 拒绝写入。**做什么**：改走 `structure edit-iupac`；这条路只有任务所有者能写。**不要做的事**：不要绕过普通结构路由硬写。
+目标任务的 `action` 含 2、6 或 26，是 IUPAC 环境任务（含纯结构任务）。普通结构路径不会更新 IUPAC 名称，所以 CLI 拒绝写入。**做什么**：改走 `structure edit-iupac`；这条路只有任务所有者能写。**不要做的事**：不要绕过普通结构路由硬写。
 
 ### `structure edit-iupac` 提示 IUPAC 任务/所有者相关失败
 
